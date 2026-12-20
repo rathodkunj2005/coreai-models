@@ -145,9 +145,10 @@ public struct MockTokenizer: Tokenizer, Sendable {
 // MARK: - Capturing Tokenizer
 
 /// Wraps a `MockTokenizer` and records the `messages`/`tools` passed to
-/// `applyChatTemplate(messages:tools:)`, so tests can inspect what a caller built.
-/// A class so the nonmutating protocol method can store into it.
+/// `applyChatTemplate(messages:tools:)`, so tests can inspect what a caller built, and the longest
+/// token list passed to `decode`. A class so the nonmutating protocol methods can store into it.
 public final class CapturingTokenizer: Tokenizer, @unchecked Sendable {
+    public var longestDecode = 0
     public var capturedMessages: [Message] = []
     public var capturedTools: [ToolSpec]?
     public var capturedAdditionalContext: [String: any Sendable]?
@@ -177,9 +178,13 @@ public final class CapturingTokenizer: Tokenizer, @unchecked Sendable {
     public func callAsFunction(_ text: String, addSpecialTokens: Bool) -> [Int] {
         inner.callAsFunction(text, addSpecialTokens: addSpecialTokens)
     }
-    public func decode(tokens: [Int]) -> String { inner.decode(tokens: tokens) }
+    public func decode(tokens: [Int]) -> String {
+        longestDecode = max(longestDecode, tokens.count)
+        return inner.decode(tokens: tokens)
+    }
     public func decode(tokens: [Int], skipSpecialTokens: Bool) -> String {
-        inner.decode(tokens: tokens, skipSpecialTokens: skipSpecialTokens)
+        longestDecode = max(longestDecode, tokens.count)
+        return inner.decode(tokens: tokens, skipSpecialTokens: skipSpecialTokens)
     }
     public func tokenize(text: String) -> [String] { inner.tokenize(text: text) }
 

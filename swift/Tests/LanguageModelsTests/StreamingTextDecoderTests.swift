@@ -65,6 +65,55 @@ struct StreamingTextDecoderTests {
         #expect(decoder.flush() == "\u{FFFD}")
     }
 
+    @Test("A run of U+FFFD streams as it grows, all but its last 3")
+    func streamsReplacementCharacterRun() {
+        var decoder = StreamingTextDecoder(tokenizer: tokenizer)
+        let deltas = tokenizer.encode(text: "end " + String(repeating: "\u{FFFD}", count: 8))
+            .compactMap { decoder.append(Int32($0)) }
+        #expect(deltas.joined() == "end " + String(repeating: "\u{FFFD}", count: 5))
+        #expect(decoder.flush() == String(repeating: "\u{FFFD}", count: 3))
+    }
+
+    @Test("A run of invalid bytes streams one U+FFFD per byte once 3 are held back")
+    func streamsInvalidByteRun() {
+        var decoder = StreamingTextDecoder(tokenizer: tokenizer)
+        #expect(decoder.append(Int32(UInt8(ascii: "a"))) == "a")
+        for _ in 0..<3 {
+            #expect(decoder.append(0x80) == nil)
+        }
+        for _ in 0..<5 {
+            #expect(decoder.append(0x80) == "\u{FFFD}")
+        }
+        #expect(decoder.flush() == String(repeating: "\u{FFFD}", count: 3))
+    }
+
+    @Test("A character that a run of U+FFFD ends in is streamed whole when it completes")
+    func completesCharacterAfterRun() {
+        var decoder = StreamingTextDecoder(tokenizer: tokenizer)
+        let emoji = Array("\u{1F600}".utf8)
+        let tokens = Array("x".utf8) + Array(repeating: 0xFF, count: 5) + emoji.dropLast()
+        let deltas = tokens.compactMap { decoder.append(Int32($0)) }
+        #expect(deltas.joined() == "x" + String(repeating: "\u{FFFD}", count: 3))
+        #expect(decoder.append(Int32(emoji.last!)) == "\u{FFFD}\u{FFFD}\u{1F600}")
+        #expect(decoder.flush() == "")
+    }
+
+    /// Before, the window kept every token of the run, and each step decoded all of it.
+    @Test(
+        "A long run of U+FFFD keeps the decoded window short",
+        arguments: [
+            Array(("a" + String(repeating: "\u{FFFD}", count: 200)).utf8),
+            Array("a".utf8) + Array(repeating: 0x80, count: 600),
+        ])
+    func boundedWindowInRun(tokens: [UInt8]) {
+        let tokenizer = CapturingTokenizer()
+        var decoder = StreamingTextDecoder(tokenizer: tokenizer)
+        let deltas = tokens.compactMap { decoder.append(Int32($0)) }
+        let streamed = deltas.joined() + decoder.flush()
+        #expect(tokenizer.longestDecode < 16)
+        #expect(streamed == MockTokenizer().decode(tokens: tokens.map(Int.init)))
+    }
+
     @Test("Flush returns nothing when no text is held back")
     func flushAfterCompleteText() {
         var decoder = StreamingTextDecoder(tokenizer: tokenizer)
